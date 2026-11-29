@@ -1,4 +1,4 @@
-const CACHE_NAME = 'atelier-manager-v6-cash-reconciliation';
+const CACHE_NAME = 'atelier-manager-v7-cache-refresh';
 const APP_SHELL = ['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)));
