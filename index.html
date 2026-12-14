@@ -112,13 +112,14 @@ body.dark .product-picker-card .picker-meta{color:#c5b19d}
 
 <section class="page" id="distribution">
  <div class="profit-hero">
-  <div class="section-head"><div><h2>แบ่งกำไร</h2><p>คำนวณจากรายการที่ยังไม่เคยนำมาตัดยอด คุณสามารถกดตัดยอดได้ทุกวันที่ต้องการ</p></div><span class="status pending" id="distributionStatus">รอตัดยอด</span></div>
-  <div class="label" style="margin-top:18px">กำไรสุทธิที่ยังไม่เคยตัดยอด</div><div class="profit-amount" id="distProfit">฿0</div>
+  <div class="section-head"><div><h2>แบ่งกำไร</h2><p>คำนวณจากรายการที่ยังไม่เคยนำมาตัดยอด: รายรับจากการขาย − ค่าใช้จ่ายดำเนินงาน − ต้นทุนสินค้าที่ขาย</p></div><span class="status pending" id="distributionStatus">รอตัดยอด</span></div>
+  <div class="label" style="margin-top:18px">กำไรสุทธิที่ยังไม่เคยตัดยอด</div><div class="profit-amount" id="distProfit">฿0</div><div class="hint" id="distPendingPeriod" style="margin-top:-2px">ช่วงวันที่: ยังไม่มีรายการรอตัดยอด</div>
   <div class="profit-details">
    <div class="profit-detail"><small>รายรับจากการขาย</small><b id="distRevenue">฿0</b></div>
    <div class="profit-detail"><small>ค่าใช้จ่ายดำเนินงาน</small><b id="distOperating">฿0</b></div>
    <div class="profit-detail"><small>ต้นทุนสินค้าที่ขาย</small><b id="distCogs">฿0</b></div>
   </div>
+  <div class="hint" style="margin-top:10px;line-height:1.8">วิธีคิดกำไรสุทธิ: รายรับจากการขาย − รายจ่ายดำเนินงานที่ไม่ใช่การซื้อสินค้า − ต้นทุนของสินค้าที่ขายจริง (จำนวนที่ขาย × ต้นทุนต่อหน่วยที่บันทึกไว้) <b>เงินซื้อสินค้าเข้าสต็อกจะยังไม่ถูกหักเป็นต้นทุนกำไรทันที</b> แต่จะถูกนับเป็นต้นทุนเมื่อสินค้านั้นถูกขาย เพื่อไม่ให้หักซ้ำทั้งตอนซื้อและตอนขาย</div>
   <div class="field" style="max-width:260px;margin-top:16px">
    <label for="withdrawalPercentSelect">เลือกเปอร์เซ็นต์ถอนกำไร</label>
    <select id="withdrawalPercentSelect" onchange="setWithdrawalPercent(this.value)">
@@ -147,7 +148,7 @@ body.dark .product-picker-card .picker-meta{color:#c5b19d}
    <div class="profit-detail"><small>ทุนสะสมจากส่วนแบ่ง</small><b id="totalRetained">฿0</b></div>
    <div class="profit-detail"><small>กำไรที่รอตัดยอด</small><b id="totalPending">฿0</b></div>
   </div>
-  <div class="table-wrap"><table class="data-table"><thead><tr><th>วันที่ / เวลาที่ตัดยอด</th><th>กำไรสุทธิ</th><th>เปอร์เซ็นต์ถอน / ทุนสะสม</th><th>ถอนออก</th><th>เก็บเป็นทุน</th><th>หักจากเงินโอน</th><th>หักจากเงินสด</th></tr></thead><tbody id="distributionRows"></tbody></table></div>
+  <div class="table-wrap"><table class="data-table"><thead><tr><th>วันที่ / เวลาที่ตัดยอด</th><th>ช่วงวันที่นำมาคำนวณ</th><th>กำไรสุทธิ</th><th>เปอร์เซ็นต์ถอน / ทุนสะสม</th><th>ถอนออก</th><th>เก็บเป็นทุน</th><th>หักจากเงินโอน</th><th>หักจากเงินสด</th></tr></thead><tbody id="distributionRows"></tbody></table></div>
  </div>
 </section>
 
@@ -264,6 +265,20 @@ function pendingProfitData(){
  const revenue=sum(list,'income'),operating=operatingExpenses(list),cogs=costOfGoodsSold(list);
  return {list,revenue,operating,cogs,profit:revenue-operating-cogs};
 }
+function entryDateRange(list){
+ const dates=list.map(x=>String(x.date||'')).filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x)).sort();
+ return {start:dates[0]||'',end:dates[dates.length-1]||''};
+}
+function displayDateRange(start,end){
+ if(!start&&!end)return 'ไม่มีช่วงวันที่';
+ if(start===end)return thdate(start);
+ return thdate(start)+' – '+thdate(end);
+}
+function distributionDateRange(d){
+ if(d.periodStart||d.periodEnd)return displayDateRange(d.periodStart||d.periodEnd,d.periodEnd||d.periodStart);
+ const ids=new Set((d.entryIds||[]).map(String));
+ return displayDateRange(...Object.values(entryDateRange(entries.filter(x=>ids.has(String(x.id))))));
+}
 function migrateLegacyDistributions(){
  let changed=false;
  distributions.forEach(d=>{
@@ -320,54 +335,66 @@ function renderTables(type){
   return `<tr><td>${thdate(x.date)}</td><td>${esc(x.category)}</td><td>${esc(x.title||x.productName||'-')}</td><td>${x.category==='สินค้า'?(Number(x.qty||0)+' '+esc(x.unit||'ชิ้น')):'-'}</td><td class="red"><b>${fmt(x.amount)}</b></td><td><button class="btn secondary" style="padding:5px 8px" onclick="editEntry('${x.id}')">แก้ไข</button> <button class="btn secondary" style="padding:5px 8px" onclick="removeEntry('${x.id}')">ลบ</button></td></tr>`;
  }).join('')||'<tr><td colspan="6" class="empty">ไม่มีรายการในช่วงเวลานี้</td></tr>';
 }
+let expensePurchaseSelection=[];
+function renderExpensePurchaseSelection(){
+ const host=$('expensePurchaseLines');if(!host)return;
+ host.innerHTML=expensePurchaseSelection.map((row,index)=>{
+  const p=products.find(x=>String(x.id)===String(row.productId));if(!p)return '';
+  return `<div class="expense-purchase-line" style="display:grid;grid-template-columns:54px minmax(0,1fr) 86px 32px;gap:9px;align-items:center;padding:9px;border:1px solid var(--line);border-radius:11px;background:var(--paper)">
+   ${p.image?`<img src="${p.image}" alt="${esc(p.name)}" style="width:54px;height:54px;object-fit:cover;border-radius:8px">`:`<div class="no-photo" style="width:54px;height:54px;border-radius:8px;display:grid;place-items:center">▧</div>`}
+   <div style="min-width:0"><b style="display:block;overflow-wrap:anywhere">${esc(p.name)}</b><small class="picker-meta">คงเหลือ ${Number(p.qty||0)} ${esc(p.unit||'ชิ้น')} · ต้นทุน ${fmt(p.cost||0)}</small></div>
+   <input type="number" min="0.01" step="any" placeholder="จำนวน" aria-label="จำนวน ${esc(p.name)}" data-purchase-qty="${esc(p.id)}" value="${esc(row.qty)}" style="width:100%;min-width:0">
+   <button type="button" class="btn secondary" aria-label="ลบ ${esc(p.name)}" onclick="removeExpensePurchaseProduct('${String(p.id).replace(/\\/g,'\\\\').replace(/'/g,"\\'")}')" style="padding:5px 7px">×</button>
+  </div>`;
+ }).join('')||'<div class="hint">ยังไม่ได้เลือกสินค้า</div>';
+ const totalQty=expensePurchaseSelection.reduce((n,x)=>n+Number(x.qty||0),0);
+ const totalEl=$('expensePurchaseQtyTotal');if(totalEl)totalEl.textContent=String(totalQty);
+}
 function renderExpenseFields(category){
  const host=$('expenseDynamicFields');if(!host)return;
  if(category==='สินค้า'){
-  const first=products[0]||null;
-  const selectedId=first?first.id:'__new__';
-  host.innerHTML=`<div class="field" style="grid-column:1/-1"><label>เลือกสินค้า (อ้างอิงจากสต็อก)</label><input type="hidden" name="expenseProductId" id="expenseProductId" value="${esc(selectedId)}"><div id="expenseSelectedProduct"></div></div>
-  <div id="expenseProductStockInfo" class="hint" style="grid-column:1/-1;background:var(--soft, #f3ece3);border-radius:10px;padding:10px">เลือกสินค้าเพื่อดูข้อมูลปัจจุบันจากหน้าสต็อก</div>
-  <div class="field" id="newExpenseProductWrap" style="display:none"><label>ชื่อสินค้าใหม่</label><input name="newExpenseProductName" id="newExpenseProductName" placeholder="เช่น ผ้าใบเล็ก, จานอะคริลิกสี"></div>
-  <div class="field"><label>จำนวนที่ซื้อ</label><input name="expenseQty" id="expenseQty" type="number" min="0.01" step="any" value="1" required></div>
-  <div class="field"><label>จำนวนเงินรวมที่ซื้อ (บาท)</label><input name="expenseCostTotal" id="expenseCostTotal" type="number" min="0" step=".01" placeholder="ราคารวมทั้งหมด" required></div>
-  <div class="field"><label>หน่วย</label><input name="expenseUnit" id="expenseUnit" value="ชิ้น" placeholder="ชิ้น / ชุด / ม้วน"></div>
-  <div id="expenseUnitCostPreview" class="hint" style="grid-column:1/-1">ต้นทุนต่อหน่วยของการซื้อครั้งนี้: ฿0</div>
-  <div class="hint" style="grid-column:1/-1">เมื่อบันทึก ระบบจะเพิ่มจำนวนเข้าไปในสินค้ารายการเดียวกันบนหน้าสต็อก และอัปเดตต้นทุนเฉลี่ย โดยคงราคาขายเดิมไว้</div>`;
-  const updateSelectedProduct=()=>{
-   const id=$('expenseProductId').value,wrap=$('newExpenseProductWrap'),nameInput=$('newExpenseProductName'),info=$('expenseProductStockInfo'),display=$('expenseSelectedProduct');
-   const p=products.find(x=>String(x.id)===String(id));
-   if(id==='__new__'||!p){
-    wrap.style.display='grid';nameInput.required=true;
-    $('expenseUnit').value='ชิ้น';
-    display.innerHTML=`<button type="button" class="product-picker-trigger" onclick="openExpenseProductPicker()" style="width:100%;display:flex;align-items:center;gap:10px;text-align:left;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:10px;padding:8px"><span class="no-photo" style="width:48px;height:48px;flex:0 0 48px;display:grid;place-items:center">＋</span><span style="flex:1"><b style="display:block;font-size:12px">เพิ่มสินค้าใหม่</b><small class="picker-meta">หรือเลือกสินค้าที่มีอยู่ในสต็อก</small></span><span>⌄</span></button>`;
-    info.innerHTML='สินค้าใหม่จะถูกสร้างเป็นรายการใหม่ในหน้าสต็อกเมื่อกดบันทึก';
-   }else{
-    wrap.style.display='none';nameInput.required=false;$('expenseUnit').value=p.unit||'ชิ้น';
-    display.innerHTML=`<button type="button" class="product-picker-trigger" onclick="openExpenseProductPicker()" style="width:100%;display:flex;align-items:center;gap:10px;text-align:left;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:10px;padding:8px;min-width:0">${p.image?`<img src="${p.image}" alt="${esc(p.name)}" style="width:48px;height:48px;object-fit:cover;border-radius:8px;flex:0 0 48px">`:`<span class="no-photo" style="width:48px;height:48px;flex:0 0 48px;display:grid;place-items:center">▧</span>`}<span style="min-width:0;flex:1"><b style="display:block;font-size:12px;overflow-wrap:anywhere">${esc(p.name)}</b><small class="picker-meta">ต้นทุน ${fmt(p.cost||0)} / ${esc(p.unit||'ชิ้น')} · คงเหลือ ${Number(p.qty||0)}</small></span><span>⌄</span></button>`;
-    info.innerHTML=`<b>ข้อมูลปัจจุบันจากหน้าสต็อก</b><br>คงเหลือ: ${Number(p.qty||0).toLocaleString('th-TH')} ${esc(p.unit||'ชิ้น')}<br>ต้นทุนต่อหน่วย: ${fmt(p.cost||0)}<br>ราคาขายต่อหน่วย: ${fmt(p.salePrice||0)}`;
-   }
-  };
-  updateSelectedProduct();
-  const updateUnitCost=()=>{const q=Number($('expenseQty').value)||0,total=Number($('expenseCostTotal').value)||0;$('expenseUnitCostPreview').textContent='ต้นทุนต่อหน่วยของการซื้อครั้งนี้: '+fmt(q>0?total/q:0)};
-  $('expenseQty').oninput=updateUnitCost;$('expenseCostTotal').oninput=updateUnitCost;
-  window.updateExpenseSelectedProduct=updateSelectedProduct;updateUnitCost();
+  expensePurchaseSelection=[];
+  host.innerHTML=`<div style="grid-column:1/-1;display:grid;gap:10px">
+   <div id="expensePurchaseLines" style="display:grid;gap:8px"></div>
+   <button type="button" class="btn secondary" style="justify-self:start" onclick="openExpenseProductPicker()">＋ เพิ่มสินค้า</button>
+   <div class="hint">จำนวนรวมที่เลือก: <b id="expensePurchaseQtyTotal">0</b> ชิ้น</div>
+   <div class="field"><label>ยอดซื้อรวมทั้งร้าน (บาท)</label><input id="expensePurchaseGrandTotal" type="number" min="0.01" step=".01" placeholder="เช่น 1,000" required></div>
+   <div style="padding:12px;border-radius:10px;background:var(--paper2)"><b>ต้นทุนเฉลี่ยต่อชิ้น: </b><strong id="expensePurchaseUnitCost">฿0.00</strong></div>
+   <div class="hint">เลือกสินค้าจากรายการเดิมที่มีรูปภาพได้ทีละรายการ หากซื้อหลายชนิดให้กด “เพิ่มสินค้า” อีกครั้ง จากนั้นกรอกยอดซื้อรวมเพียงครั้งเดียว ระบบจะเฉลี่ยต้นทุนตามจำนวนชิ้นรวม โดยไม่เปลี่ยนราคาขาย</div>
+  </div>`;
+  renderExpensePurchaseSelection();
+  host.onchange=e=>{const qty=e.target.closest('[data-purchase-qty]');if(qty){const row=expensePurchaseSelection.find(x=>String(x.productId)===String(qty.dataset.purchaseQty));if(row)row.qty=qty.value;updateExpensePurchaseCostPreview()}};
+  host.oninput=e=>{const qty=e.target.closest('[data-purchase-qty]');if(qty){const row=expensePurchaseSelection.find(x=>String(x.productId)===String(qty.dataset.purchaseQty));if(row)row.qty=qty.value}if(e.target.id==='expensePurchaseGrandTotal'||qty)updateExpensePurchaseCostPreview()};
+  $('expensePurchaseGrandTotal').oninput=updateExpensePurchaseCostPreview;
  }else{
+  expensePurchaseSelection=[];
   host.innerHTML=`<div class="field" style="grid-column:1/-1"><label>รายละเอียด</label><input name="title" placeholder="รายละเอียดค่าใช้จ่าย" required></div><div class="field"><label>จำนวนเงิน (บาท)</label><input name="amount" type="number" min="0" step=".01" required></div>`;
  }
 }
+function updateExpensePurchaseCostPreview(){
+ const qty=expensePurchaseSelection.reduce((n,x)=>n+(Number(x.qty)||0),0);
+ const total=Number($('expensePurchaseGrandTotal')?.value)||0;
+ const el=$('expensePurchaseUnitCost');if(el)el.textContent=fmt(qty>0?total/qty:0);
+ const q=$('expensePurchaseQtyTotal');if(q)q.textContent=String(qty);
+}
+function removeExpensePurchaseProduct(id){expensePurchaseSelection=expensePurchaseSelection.filter(x=>String(x.productId)!==String(id));renderExpensePurchaseSelection();updateExpensePurchaseCostPreview()}
 function openExpenseProductPicker(){
  const existing=$('expenseProductPickerModal');if(existing)existing.remove();
  const modal=document.createElement('div');modal.id='expenseProductPickerModal';modal.className='modal show';modal.style.zIndex='41';
- modal.innerHTML=`<div class="modal-box product-picker-panel" style="width:min(680px,100%);display:flex;flex-direction:column;max-height:88vh"><div class="modal-head"><div><h3 style="margin:0">เลือกสินค้าในสต็อก</h3><small class="hint">แตะสินค้าที่ต้องการนำมาบันทึกเป็นรายจ่าย</small></div><button type="button" class="close" onclick="closeExpenseProductPicker()">×</button></div><input id="expenseProductPickerSearch" type="search" placeholder="ค้นหาชื่อสินค้า..." style="width:100%;padding:11px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink);margin-bottom:12px"><div id="expenseProductPickerGrid" style="overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:10px;min-height:0"></div><button type="button" class="btn secondary" style="margin-top:12px" onclick="chooseExpenseProduct('__new__')">＋ เพิ่มสินค้าใหม่</button></div>`;
+ modal.innerHTML=`<div class="modal-box product-picker-panel" style="width:min(680px,100%);display:flex;flex-direction:column;max-height:88vh"><div class="modal-head"><div><h3 style="margin:0">เลือกสินค้าในสต็อก</h3><small class="hint">แตะสินค้าที่ต้องการเพิ่มในรายการซื้อ</small></div><button type="button" class="close" onclick="closeExpenseProductPicker()">×</button></div><input id="expenseProductPickerSearch" type="search" placeholder="ค้นหาชื่อสินค้า..." style="width:100%;padding:11px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink);margin-bottom:12px"><div id="expenseProductPickerGrid" style="overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:10px;min-height:0"></div><button type="button" class="btn secondary" style="margin-top:12px" onclick="closeExpenseProductPicker();openModal('stock')">＋ เพิ่มสินค้าใหม่ในคลัง</button></div>`;
  document.body.appendChild(modal);modal.addEventListener('click',e=>{if(e.target===modal)closeExpenseProductPicker()});
  renderExpenseProductPickerCards('');$('expenseProductPickerSearch').addEventListener('input',e=>renderExpenseProductPickerCards(e.target.value));
 }
 function renderExpenseProductPickerCards(query){
  const host=$('expenseProductPickerGrid');if(!host)return;const q=String(query||'').trim().toLocaleLowerCase();
  const matches=products.filter(p=>(p.name||'').toLocaleLowerCase().includes(q));
- host.innerHTML=matches.map(p=>`<button type="button" class="product-picker-card" onclick="chooseExpenseProduct('${String(p.id).replace(/\\/g,'\\\\').replace(/'/g,"\\'")}')" style="border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:12px;padding:9px;text-align:left;display:grid;gap:7px;min-width:0">${p.image?`<img src="${p.image}" alt="${esc(p.name)}" style="width:100%;height:105px;object-fit:cover;border-radius:8px">`:`<div class="no-photo" style="width:100%;height:105px;border-radius:8px;display:grid;place-items:center">▧</div>`}<b style="font-size:12px;overflow-wrap:anywhere">${esc(p.name)}</b><span class="picker-meta" style="font-size:10px;color:#8c7867">ต้นทุน ${fmt(p.cost||0)} / ${esc(p.unit||'ชิ้น')}<br>คงเหลือ ${Number(p.qty||0)} ${esc(p.unit||'ชิ้น')}</span></button>`).join('')||'<div class="empty" style="grid-column:1/-1">ยังไม่มีสินค้าในสต็อก</div>';
+ host.innerHTML=matches.map(p=>{const chosen=expensePurchaseSelection.some(x=>String(x.productId)===String(p.id));return `<button type="button" class="product-picker-card" onclick="chooseExpenseProduct('${String(p.id).replace(/\\/g,'\\\\').replace(/'/g,"\\'")}')" style="border:1px solid ${chosen?'var(--accent, #9b7653)':'var(--line)'};background:var(--paper);color:var(--ink);border-radius:12px;padding:9px;text-align:left;display:grid;gap:7px;min-width:0;opacity:${chosen?'.55':'1'}" ${chosen?'disabled':''}>${p.image?`<img src="${p.image}" alt="${esc(p.name)}" style="width:100%;height:105px;object-fit:cover;border-radius:8px">`:`<div class="no-photo" style="width:100%;height:105px;border-radius:8px;display:grid;place-items:center">▧</div>`}<b style="font-size:12px;overflow-wrap:anywhere">${esc(p.name)}</b><span class="picker-meta" style="font-size:10px;color:#8c7867">ต้นทุน ${fmt(p.cost||0)} / ${esc(p.unit||'ชิ้น')}<br>คงเหลือ ${Number(p.qty||0)} ${esc(p.unit||'ชิ้น')}${chosen?'<br>เลือกแล้ว':''}</span></button>`}).join('')||'<div class="empty" style="grid-column:1/-1">ยังไม่มีสินค้าในสต็อก</div>';
 }
-function chooseExpenseProduct(id){const field=$('expenseProductId');if(!field)return;field.value=id;if(window.updateExpenseSelectedProduct)window.updateExpenseSelectedProduct();closeExpenseProductPicker()}
+function chooseExpenseProduct(id){
+ if(id==='__new__')return;
+ if(!expensePurchaseSelection.some(x=>String(x.productId)===String(id)))expensePurchaseSelection.push({productId:id,qty:'1'});
+ closeExpenseProductPicker();renderExpensePurchaseSelection();updateExpensePurchaseCostPreview();
+}
 function closeExpenseProductPicker(){const modal=$('expenseProductPickerModal');if(modal)modal.remove()}
 
 function addExpenseCategory(){
@@ -401,6 +428,7 @@ function renderDistribution(){
  const transferDeduction=Math.min(transfer,withdrawal);
  const cashDeduction=Math.max(0,withdrawal-transferDeduction);
  $('distProfit').textContent=fmt(Math.max(0,data.profit));
+ const pendingRange=entryDateRange(data.list);$('distPendingPeriod').textContent=data.list.length?'ช่วงวันที่ของรายการที่ยังไม่ตัดยอด: '+displayDateRange(pendingRange.start,pendingRange.end):'ช่วงวันที่: ยังไม่มีรายการรอตัดยอด';
  $('distRevenue').textContent=fmt(data.revenue);
  $('distOperating').textContent=fmt(data.operating);
  $('distCogs').textContent=fmt(data.cogs);
@@ -424,7 +452,7 @@ function renderDistribution(){
  $('totalRetained').textContent=fmt(distributions.reduce((n,d)=>n+Number(d.retained||0),0));
  $('totalPending').textContent=fmt(Math.max(0,data.profit));
  const rows=distributions.slice().sort((a,b)=>new Date(b.cutAt||0)-new Date(a.cutAt||0));
- $('distributionRows').innerHTML=rows.map(d=>`<tr><td>${formatCutDate(d.cutAt)}</td><td><b>${fmt(d.profit)}</b></td><td>${Number(d.withdrawalPercent)||30}% / ${100-(Number(d.withdrawalPercent)||30)}%</td><td class="red"><b>${fmt(d.withdrawal)}</b></td><td class="green"><b>${fmt(d.retained)}</b></td><td>${fmt(d.transferDeduction||0)}</td><td>${fmt(d.cashDeduction||0)}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">ยังไม่มีประวัติการแบ่งกำไร</td></tr>';
+ $('distributionRows').innerHTML=rows.map(d=>`<tr><td>${formatCutDate(d.cutAt)}</td><td>${distributionDateRange(d)}</td><td><b>${fmt(d.profit)}</b></td><td>${Number(d.withdrawalPercent)||30}% / ${100-(Number(d.withdrawalPercent)||30)}%</td><td class="red"><b>${fmt(d.withdrawal)}</b></td><td class="green"><b>${fmt(d.retained)}</b></td><td>${fmt(d.transferDeduction||0)}</td><td>${fmt(d.cashDeduction||0)}</td></tr>`).join('')||'<tr><td colspan="8" class="empty">ยังไม่มีประวัติการแบ่งกำไร</td></tr>';
 }
 async function cutProfitNow(){
  const data=pendingProfitData();
@@ -443,7 +471,8 @@ async function cutProfitNow(){
   return;
  }
  const totalAfter=cashBefore+transferBefore-withdrawal;
- const message=`ยืนยันตัดยอดกำไร ณ วันที่ ${formatCutDate(new Date().toISOString())}?\\n\\nกำไรสุทธิที่รอตัดยอด: ${fmt(data.profit)}\\nถอนออก ${percent}%: ${fmt(withdrawal)}\\nเก็บเป็นทุน ${100-percent}%: ${fmt(retained)}\\n\\nหักจากเงินโอน: ${fmt(transferDeduction)}\\nหักจากเงินสด: ${fmt(cashDeduction)}\\nยอดเงินคงเหลือหลังตัด: ${fmt(totalAfter)}\\n\\nรายการที่นำมาคำนวณจะถูกทำเครื่องหมายว่าตัดยอดแล้ว และจะไม่ถูกนำมาคำนวณซ้ำ`;
+ const period=entryDateRange(data.list);
+ const message=`ยืนยันตัดยอดกำไร ณ วันที่ ${formatCutDate(new Date().toISOString())}?\\nช่วงวันที่นำมาคำนวณ: ${displayDateRange(period.start,period.end)}\\n\\nกำไรสุทธิที่รอตัดยอด: ${fmt(data.profit)}\\nถอนออก ${percent}%: ${fmt(withdrawal)}\\nเก็บเป็นทุน ${100-percent}%: ${fmt(retained)}\\n\\nหักจากเงินโอน: ${fmt(transferDeduction)}\\nหักจากเงินสด: ${fmt(cashDeduction)}\\nยอดเงินคงเหลือหลังตัด: ${fmt(totalAfter)}\\n\\nรายการที่นำมาคำนวณจะถูกทำเครื่องหมายว่าตัดยอดแล้ว และจะไม่ถูกนำมาคำนวณซ้ำ`;
  if(!confirm(message))return;
  const previousCash=accountBalanceCash,previousTransfer=accountBalanceTransfer;
  const previousDistributions=JSON.parse(JSON.stringify(distributions));
@@ -452,7 +481,7 @@ async function cutProfitNow(){
  accountBalanceTransfer=Math.max(0,transferBefore-transferDeduction);
  accountBalanceCash=Math.max(0,cashBefore-cashDeduction);
  distributions.push({
-  id:'dist_'+Date.now(),profit:data.profit,wholeProfit, revenue:data.revenue,operating:data.operating,cogs:data.cogs,
+  id:'dist_'+Date.now(),profit:data.profit,wholeProfit, revenue:data.revenue,operating:data.operating,cogs:data.cogs,periodStart:period.start,periodEnd:period.end,
   withdrawal,retained,withdrawalPercent:percent,retainedPercent:100-percent,roundingRemainder,transferDeduction,cashDeduction,
   entryIds,cutAt
  });
@@ -661,24 +690,24 @@ $('entryForm').onsubmit=async e=>{
   }else if(activeType==='expense'){
    const category=f.category;
    if(category==='สินค้า'){
-    if(!f.expenseProductId||f.expenseQty===undefined||f.expenseCostTotal===undefined){
-     throw new Error('ข้อมูลสินค้าไม่ครบ กรุณาปิดหน้าต่างรายจ่ายแล้วเปิดใหม่อีกครั้ง');
+    if(!expensePurchaseSelection.length)throw new Error('กรุณาติ๊กเลือกสินค้าอย่างน้อย 1 รายการ');
+    const total=Number($('expensePurchaseGrandTotal').value);
+    if(!(total>0)||!Number.isFinite(total))throw new Error('กรุณากรอกยอดซื้อรวมให้ถูกต้อง');
+    const selected=expensePurchaseSelection.map((row,index)=>({...row,index,qty:Number(row.qty),product:products.find(p=>String(p.id)===String(row.productId))}));
+    for(const row of selected){
+     if(!row.product)throw new Error('ไม่พบสินค้าในรายการที่ '+(row.index+1));
+     if(!(row.qty>0)||!Number.isFinite(row.qty))throw new Error('กรุณาระบุจำนวนของ '+row.product.name+' ให้มากกว่า 0');
     }
-    const qty=Number(f.expenseQty),total=Number(f.expenseCostTotal),unit=f.expenseUnit||'ชิ้น';
-    if(!(qty>0)||!Number.isFinite(qty)){alert('จำนวนสินค้าต้องมากกว่า 0 และเป็นตัวเลขที่ถูกต้อง');return}
-    if(!(total>=0)){alert('กรุณาระบุจำนวนเงินที่ถูกต้อง');return}
-    let product;
-    if(f.expenseProductId==='__new__'){
-     const name=(f.newExpenseProductName||'').trim();
-     if(!name){alert('กรุณากรอกชื่อสินค้าใหม่');return}
-     product=products.find(p=>p.name.trim().toLowerCase()===name.toLowerCase());
-     if(!product){product={id:'p'+Date.now(),name,description:'',qty:0,unit,cost:0,salePrice:0,image:''};products.push(product)}
-    }else product=products.find(p=>p.id===f.expenseProductId);
-    if(!product){alert('ไม่พบสินค้าที่เลือก กรุณาเลือกสินค้าอีกครั้ง');return}
-    const oldQty=Number(product.qty)||0,oldCost=Number(product.cost)||0,unitCost=qty>0?total/qty:0,newQty=oldQty+qty;
-    product.qty=newQty;product.unit=unit;product.cost=newQty>0?Number((((oldQty*oldCost)+(qty*unitCost))/newQty).toFixed(2)):unitCost;
-    product.salePrice=Number(product.salePrice)||0;
-    entries.push({id:'expense_'+Date.now()+'_'+Math.random().toString(36).slice(2,8),type:'expense',date:f.date,category:'สินค้า',title:product.name,productName:product.name,productId:product.id,qty,unit,amount:Number(total.toFixed(2)),unitCost:Number(unitCost.toFixed(4)),stockAddedQty:qty});
+    const totalQty=selected.reduce((n,row)=>n+row.qty,0);
+    const sharedUnitCost=total/totalQty;
+    const purchaseBatchId='purchase_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);
+    selected.forEach(row=>{
+     const product=row.product;
+     const oldQty=Number(product.qty)||0,oldCost=Number(product.cost)||0,newQty=oldQty+row.qty;
+     product.qty=newQty;
+     product.cost=Number((((oldQty*oldCost)+(row.qty*sharedUnitCost))/newQty).toFixed(2));
+     entries.push({id:'expense_'+Date.now()+'_'+Math.random().toString(36).slice(2,8),type:'expense',date:f.date,category:'สินค้า',title:product.name,productName:product.name,productId:product.id,qty:row.qty,unit:product.unit||'ชิ้น',amount:Number((row.qty*sharedUnitCost).toFixed(2)),unitCost:Number(sharedUnitCost.toFixed(4)),stockAddedQty:row.qty,purchaseBatchId,purchaseLineIndex:row.index+1,purchaseLineCount:selected.length,purchaseTotal:Number(total.toFixed(2)),purchaseSharedUnitCost:Number(sharedUnitCost.toFixed(4))});
+    });
    }else{
     const amount=Number(f.amount);
     if(!(amount>=0)){alert('กรุณาระบุจำนวนเงินที่ถูกต้อง');return}
